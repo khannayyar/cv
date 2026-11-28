@@ -2,7 +2,9 @@ name: Update Google Scholar profile
 
 on:
   workflow_dispatch:
-  # Regular refreshes run on the owner's Mac; retain this as a manual fallback.
+  schedule:
+    # Check weekly on Sunday at 05:37 UTC; refresh only when 15 days have elapsed.
+    - cron: '37 5 * * 0'
 
 permissions:
   contents: write
@@ -13,8 +15,7 @@ concurrency:
 
 jobs:
   update-research:
-    # Leave unset for GitHub-hosted runners; optionally select a trusted self-hosted label.
-    runs-on: ${{ vars.SCHOLAR_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
       changed: ${{ steps.commit.outputs.changed }}
@@ -29,11 +30,17 @@ jobs:
           cache-dependency-path: scripts/requirements.txt
       - name: Install importer dependencies
         run: python -m pip install -r scripts/requirements.txt
-      - name: Refresh Scholar data (manual fallback)
+      - name: Refresh Scholar data when due (manual runs force a refresh)
         id: refresh
         env:
           SCHOLAR_ID: ${{ vars.SCHOLAR_ID || secrets.SCHOLAR_ID }}
-        run: python scripts/update_research.py
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" = "schedule" ]; then
+            python scripts/update_research.py --if-due --skip-blocked
+          else
+            python scripts/update_research.py
+          fi
       - name: Commit a successful update
         if: steps.refresh.outputs.result == 'updated'
         id: commit
