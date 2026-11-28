@@ -1,6 +1,8 @@
 """Offline regression tests: dates, pagination, blocking and preservation of saved data."""
 import importlib.util
 import unittest
+import os
+import tempfile
 from datetime import datetime, timezone
 from unittest.mock import patch, Mock
 from pathlib import Path
@@ -107,6 +109,37 @@ class ImporterTests(unittest.TestCase):
     def test_recent_success_skips_network(self, fetch, due):
         self.assertEqual(u.main(['--if-due']),0)
         fetch.assert_not_called()
+
+
+    @patch.object(u, 'fetch_research', side_effect=u.ScholarAccessBlocked('HTTP 429 traffic block'))
+    def test_scheduled_block_reports_warning_without_changing_saved_data(self, fetch):
+        before = u.OUTPUT.read_bytes()
+        with tempfile.TemporaryDirectory() as directory:
+            summary = Path(directory) / 'summary.md'
+            output = Path(directory) / 'output'
+            with patch.dict(os.environ, {'GITHUB_STEP_SUMMARY': str(summary), 'GITHUB_OUTPUT': str(output)}):
+                self.assertEqual(u.main(['--skip-blocked']), 0)
+            self.assertIn('result=blocked', output.read_text())
+            self.assertIn('no refresh occurred', summary.read_text())
+            self.assertIn('HTTP 429', summary.read_text())
+        self.assertEqual(before, u.OUTPUT.read_bytes())
+
+    @patch.object(u, 'fetch_research', side_effect=u.ScholarAccessBlocked('HTTP 429 traffic block'))
+    def test_manual_block_remains_failure(self, fetch):
+        before = u.OUTPUT.read_bytes()
+        self.assertEqual(u.main([]), 1)
+        self.assertEqual(before, u.OUTPUT.read_bytes())
+
+    @patch.object(u, 'fetch_research', side_effect=ValueError('Missing citation metrics'))
+    def test_skip_blocked_does_not_hide_other_failures(self, fetch):
+        self.assertEqual(u.main(['--skip-blocked']), 1)
+
+    def test_forbidden_response_is_classified_as_access_block(self):
+        session = Mock()
+        session.get.return_value = Mock(status_code=403, url='https://scholar.google.com/citations')
+        with self.assertRaises(u.ScholarAccessBlocked):
+            u.get_page(session, 'TEST')
+        self.assertEqual(session.get.call_count, 1)
 
 
 if __name__ == '__main__':

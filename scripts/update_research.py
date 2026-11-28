@@ -1,5 +1,6 @@
 """Refresh the saved Scholar profile, preserving the last good snapshot on failure."""
 import argparse
+import html
 import json
 import os
 import re
@@ -15,6 +16,37 @@ from bs4 import BeautifulSoup
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / 'data' / 'research.json'
 HEADERS = {'User-Agent': 'Mozilla/5.0 (compatible; AcademicProfileUpdate/1.0)'}
+
+
+
+class ScholarAccessBlocked(ValueError):
+    """Scholar denied this network; saved data must remain untouched."""
+
+
+def report_outcome(status, data, detail=''):
+    """Make skipped and blocked runs explicit without changing the success clock."""
+    summary = os.environ.get('GITHUB_STEP_SUMMARY')
+    output = os.environ.get('GITHUB_OUTPUT')
+    try:
+        if output:
+            with open(output, 'a', encoding='utf-8') as stream:
+                stream.write(f'result={status}\n')
+        if summary:
+            labels = {'updated':'Updated successfully', 'skipped':'Not due yet',
+                      'blocked':'Blocked by Google Scholar; no refresh occurred',
+                      'failed':'Refresh failed; saved data preserved', 'dry-run':'Validation only; no files changed'}
+            with open(summary, 'a', encoding='utf-8') as stream:
+                stream.write('## Google Scholar refresh\n\n')
+                stream.write(f"**Result:** {labels[status]}\n\n")
+                stream.write(f"**Saved profile date:** {html.escape(str(data.get('lastUpdated', 'Unknown')))}\n\n")
+                if detail:
+                    stream.write(html.escape(detail) + '\n\n')
+                if status == 'blocked':
+                    stream.write('Citation metrics and publications were not updated. The last successful date is unchanged. '
+                                 'A scheduled run will check again; immediate manual retries do not resolve a traffic block. '
+                                 'For another network, use a configured self-hosted runner or run the importer locally.\n')
+    except OSError as exc:
+        print(f'Could not write Actions diagnostics: {exc}', file=sys.stderr)
 
 
 def utc_now():
@@ -54,13 +86,13 @@ def get_page(session, scholar_id, offset=0, page_size=100):
                                    headers=HEADERS, timeout=(10, 30))
             final_url = getattr(response, 'url', '')
             if response.status_code == 429 or (isinstance(final_url, str) and urlparse(final_url).path.startswith('/sorry/')):
-                raise ValueError('Google Scholar rate-limited or challenged this network (HTTP 429 / traffic-block page). No further requests will be made in this run. Keep the saved data and try later from a permitted network; repeated manual runs will not resolve the block.')
+                raise ScholarAccessBlocked('Google Scholar rate-limited or challenged this network (HTTP 429 / traffic-block page). No further requests will be made in this run. Keep the saved data and try later from a permitted network; repeated manual runs will not resolve the block.')
             if response.status_code == 403:
-                raise ValueError('Google Scholar blocked this runner (HTTP 403). The profile ID is configured, but this network is denied access. Run the importer on an allowed network. Existing data is unchanged.')
+                raise ScholarAccessBlocked('Google Scholar blocked this runner (HTTP 403). The profile ID is configured, but this network is denied access. Run the importer on an allowed network. Existing data is unchanged.')
             response.raise_for_status()
             soup = BeautifulSoup(response.content, 'html.parser')
             if soup.select_one('#gs_captcha_ccl, form[action*="sorry"], #captcha') or 'unusual traffic' in soup.get_text(' ', strip=True).lower():
-                raise ValueError('Google Scholar returned a CAPTCHA/traffic block. Existing data is unchanged.')
+                raise ScholarAccessBlocked('Google Scholar returned a CAPTCHA/traffic block. Existing data is unchanged.')
             if not soup.select_one('#gsc_a_b') or not soup.select_one('#gsc_prf_in'):
                 raise ValueError('Scholar returned an unrecognized or incomplete profile page.')
             return soup
@@ -147,28 +179,42 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--if-due', action='store_true', help='Fetch only if 15 days have elapsed since success')
     parser.add_argument('--dry-run', action='store_true', help='Fetch and validate without changing any files')
+    parser.add_argument('--skip-blocked', action='store_true', help='Report known Scholar access blocks without failing scheduled runs; does not update saved data')
     args = parser.parse_args(argv)
     previous = json.loads(OUTPUT.read_text()) if OUTPUT.exists() else {}
     if args.if_due and not is_due(previous):
         print('Last successful update is less than 15 days old; no Scholar request needed.')
+        report_outcome('skipped', previous)
         return 0
     scholar_id = os.environ.get('SCHOLAR_ID', '').strip() or scholar_id_from_profile()
     if not re.fullmatch(r'[A-Za-z0-9_-]+', scholar_id):
         print('ERROR: Set SCHOLAR_ID or a valid Google Scholar profile in data/personal-info.json.', file=sys.stderr)
+        report_outcome('failed', previous, 'SCHOLAR_ID is missing or invalid.')
         return 1
     try:
         print('Using direct Google Scholar access.')
         result = fetch_research(scholar_id, previous)
         if args.dry_run or os.environ.get('DRY_RUN', '').lower() in ('1', 'true', 'yes'):
             print(f"Validated {len(result['publications'])} publications; dry run left all files unchanged.")
+            report_outcome('dry-run', previous)
             return 0
         temporary = OUTPUT.with_suffix('.json.tmp')
         temporary.write_text(json.dumps(result, indent=4, ensure_ascii=False) + '\n', encoding='utf-8')
         temporary.replace(OUTPUT)
+        report_outcome('updated', result)
         print(f"Updated {len(result['publications'])} publications, {result['totalCitations']} citations.")
         return 0
+    except ScholarAccessBlocked as exc:
+        report_outcome('blocked', previous, str(exc))
+        if args.skip_blocked:
+            print('::warning title=Scholar refresh blocked::Google denied this network. No citations or publications were updated; the saved profile is unchanged.')
+            print(str(exc), file=sys.stderr)
+            return 0
+        print(f'ERROR: {exc}\nExisting data/research.json has been preserved.', file=sys.stderr)
+        return 1
     except (requests.RequestException, ValueError, OSError) as exc:
         print(f'ERROR: {exc}\nExisting data/research.json has been preserved.', file=sys.stderr)
+        report_outcome('failed', previous, str(exc))
         return 1
 
 
