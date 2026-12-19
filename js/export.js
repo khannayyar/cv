@@ -23,13 +23,13 @@ async function exportToPDF(mode = 'application') {
     overlay.innerHTML = '<div class="bg-white rounded-lg p-8 text-center">Preparing your CV…</div>';
     document.body.appendChild(overlay);
     try {
-        const names = ['personal-info','education','experience','research','projects','certifications','patents','skills','awards','teaching','professional-profile','case-studies','community','books','badges','testimonials'];
+        const names = ['personal-info','education','experience','research','projects','certifications','patents','skills','awards','teaching','professional-profile','case-studies','community','badges','testimonials'];
         const data = await Promise.all(names.map(async name => {
             const response = await fetch(`data/${name}.json`, {cache: 'no-store'});
             if (!response.ok) throw new Error(`Unable to load ${name}`);
             return CVDateOrder.sortData(await response.json());
         }));
-        const [person,education,experience,research,projects,credentials,patents,skills,awards,teaching,profile,cases,community,books,badges,testimonials] = data;
+        const [person,education,experience,research,projects,credentials,patents,skills,awards,teaching,profile,cases,community,badges,testimonials] = data;
         const full = mode === 'full';
         const generatedOn = new Date().toISOString().slice(0,10);
         const {jsPDF} = await loadJsPDF();
@@ -128,7 +128,7 @@ async function exportToPDF(mode = 'application') {
         if(patents.patents.length){section(full?'Patents':'Selected patents');for(const patent of (full?patents.patents:patents.patents.slice(0,3))){const meta=[patent.patentNumber,patent.country,patent.status,patent.grantDate||patent.filingDate].filter(Boolean).join(' | ');if(full)entry(patent.title,meta,'',patent);else bullet(patent.title+' | '+meta,patent);}}
         if(awards.awards.length){section(full?'Honours and recognition':'Selected honours and recognition');for(const award of (full?awards.awards:awards.awards.slice(0,3))){const meta=[award.issuer,award.date].filter(Boolean).join(' | ');if(full)entry(award.title,meta,award.description,award);else bullet(award.title+' | '+meta,award);}}
         if(full){
-            for(const [title,items] of [['Academic service',profile.service],['Professional affiliations',profile.affiliations],['Community contributions',community.contributions],['Books',books.books]]){
+            for(const [title,items] of [['Academic service',profile.service],['Professional affiliations',profile.affiliations],['Community contributions',community.contributions]]){
                 if(items?.length){section(title);for(const item of items)entry(item.title||item.name,[item.role,item.organization,item.date].filter(Boolean).join(' | '),item.description||'',item);}
             }
         }
@@ -187,7 +187,6 @@ async function exportToLaTeX() {
         const projects = await safeFetch('data/projects.json', { projects: [] });
     const certifications = await safeFetch('data/certifications.json', { featuredRoles: [], certifications: [] });
         const patents = await safeFetch('data/patents.json', { patents: [] });
-        const books = await safeFetch('data/books.json', { books: [] });
         const skills = await safeFetch('data/skills.json', { categories: [] });
         const awards = await safeFetch('data/awards.json', { awards: [] });
     const community = await safeFetch('data/community.json', { contributions: [] });
@@ -307,15 +306,6 @@ ${personalInfo.researchInterests.map(interest => `  \\item ${interest}`).join('\
             latex += `\\section{Patents}\n\\begin{enumerate}\n`;
             patents.patents.forEach(patent => {
                 latex += `  \\item ${patent.title}. Patent No: ${patent.patentNumber}, ${patent.year}.\n`;
-            });
-            latex += '\\end{enumerate}\n\n';
-        }
-
-        // Books
-        if (books.books && books.books.length > 0) {
-            latex += `\\section{Books}\n\\begin{enumerate}\n`;
-            books.books.forEach(book => {
-                latex += `  \\item ${book.authors}. \\textit{${book.title}}. ${book.publisher}, ${book.year}.\n`;
             });
             latex += '\\end{enumerate}\n\n';
         }

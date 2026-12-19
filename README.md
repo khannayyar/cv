@@ -19,14 +19,14 @@ Fetch the latest publications and citation statistics:
 
 ```sh
 venv/bin/python scripts/update_research.py
-python3 scripts/build_site.py
+python3 scripts/build_search_index.py
 ```
 
 The importer reads your Scholar ID from `data/personal-info.json`. A successful
 fetch updates `data/research.json`, including citations, h-index, i10-index,
 publications and the last-successful-update date. It preserves curated publisher
 links and metadata and validates the result before replacing the saved file.
-The packaging command also rebuilds `data/search-index.json`.
+The second command rebuilds `data/search-index.json` for the website search.
 
 Review the changes, then commit and push them through your normal Git workflow.
 No commit, push or deployment is performed by the importer itself. Runtime CV
@@ -46,3 +46,16 @@ longer supplies custom workflows or a Scholar schedule.
 
 Pages settings reference:
 https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site
+
+## Repository layout
+
+- Root HTML pages, `css/`, `js/`, `assets/` and `data/`: public website source.
+- `scripts/`: manual data import, search-index generation, optional packaging,
+  and the Google Apps Script source needed to maintain the contact form.
+- `tests/`: offline checks for imports, search and case-study consistency.
+- `docs/`: contact setup, search maintenance and LinkedIn import provenance.
+
+The site can publish directly from the root, so a checked-out `dist/` directory
+is unnecessary. If you need a separate public-site package, run
+`python3 scripts/build_site.py`; this creates an ignored `dist/` directory and
+excludes macOS metadata, Python caches and temporary files.
