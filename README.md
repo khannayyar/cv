@@ -1,28 +1,48 @@
 # Academic CV — Dr. Nayyar Ahmed Khan
 
-A static, responsive academic portfolio with a shared US-inspired navy, blue, red, white and cool grey design, JSON-driven CV content, PDF/LaTeX exports, and a Google Scholar importer.
+A static academic portfolio with a US-inspired design, JSON-driven content,
+PDF/LaTeX exports, and a manual Google Scholar importer.
 
-## Automatic Scholar refresh on GitHub
+## Manual Google Scholar update
 
-The entire process runs in GitHub Actions; no Mac scheduler or self-hosted runner
-is required.
+There are no repository GitHub Actions workflows or scheduled Scholar refreshes.
+Run the importer yourself whenever you want to update the research record.
 
-1. A weekly scheduled check runs on Sunday at 05:37 UTC (08:37 Riyadh; GitHub may delay it).
-2. The importer requests Google Scholar data when 15 days have elapsed since the
-   last successful refresh. Manual runs force a refresh.
-3. A validated update is committed to `data/research.json` by `github-actions[bot]`.
-4. The same run calls the Pages deployment workflow, rebuilding the public search
-   index and publishing the updated website. It does not rely on a bot commit
-   starting a second push workflow.
+First-time setup, from the repository directory:
 
-Commit and push the workflow to the repository's default branch. Ensure Actions
-and GitHub Pages are enabled and repository rules allow the workflow to push.
-`SCHOLAR_ID` can be supplied as an Actions repository variable or secret; otherwise
-the importer uses the Scholar profile URL in `data/personal-info.json`.
+```sh
+python3 -m venv venv
+venv/bin/python -m pip install -r scripts/requirements.txt
+```
 
-Google may deny GitHub-hosted networks with HTTP 403, 429 or a CAPTCHA. Scheduled
-blocks appear as warnings with an explicit run summary: no refresh occurred, and
-the saved data and successful-update date remain unchanged. The next weekly check
-can try again. Other errors still fail, and manual blocks remain failures.
-No workflow configuration can guarantee Google will accept the requests. No paid
-API, proxy, CAPTCHA bypass or substitute citation source is configured.
+Fetch the latest publications and citation statistics:
+
+```sh
+venv/bin/python scripts/update_research.py
+python3 scripts/build_site.py
+```
+
+The importer reads your Scholar ID from `data/personal-info.json`. A successful
+fetch updates `data/research.json`, including citations, h-index, i10-index,
+publications and the last-successful-update date. It preserves curated publisher
+links and metadata and validates the result before replacing the saved file.
+The packaging command also rebuilds `data/search-index.json`.
+
+Review the changes, then commit and push them through your normal Git workflow.
+No commit, push or deployment is performed by the importer itself. Runtime CV
+exports use the published JSON data after the updated site is published.
+
+Google may deny requests with HTTP 403, 429 or a CAPTCHA. If that happens, the
+importer stops and keeps the previous data. Do not immediately retry. No new
+metrics are claimed unless a complete fetch succeeds.
+
+## Publish without a repository Actions workflow
+
+After pushing the workflow deletions, open repository **Settings > Pages** and
+select **Deploy from a branch**, branch **main**, folder **/(root)**, then save.
+The root `.nojekyll` file tells Pages to serve the static files directly.
+GitHub may display its own managed Pages publishing run; this repository no
+longer supplies custom workflows or a Scholar schedule.
+
+Pages settings reference:
+https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site
