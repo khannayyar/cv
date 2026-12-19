@@ -79,7 +79,7 @@ async function loadHighlightsStats() {
 
     try {
         const [researchRes, awardsRes, projectsRes, patentsRes, communityRes, certificationsRes, teachingRes] = await Promise.all([
-            fetch('data/research.json').then(r => r.ok ? r.json() : { publications: [], totalCitations: 0 }),
+            fetch('data/research.json', {cache: 'no-store'}).then(r => r.ok ? r.json() : { publications: [], totalCitations: 0 }),
             fetch('data/awards.json').then(r => r.ok ? r.json() : { awards: [] }).catch(() => ({ awards: [] })),
             fetch('data/projects.json').then(r => r.ok ? r.json() : { projects: [] }).catch(() => ({ projects: [] })),
             fetch('data/patents.json').then(r => r.ok ? r.json() : { patents: [] }).catch(() => ({ patents: [] })),
@@ -260,7 +260,7 @@ async function loadRecentPublications() {
     if (!container) return;
     
     try {
-        const response = await fetch('data/research.json');
+        const response = await fetch('data/research.json', {cache: 'no-store'});
         const data = await response.json();
         
         // Get the 3 most recent publications

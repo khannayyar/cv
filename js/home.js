@@ -6,7 +6,7 @@ function paperURL(value) {
 async function loadHomeResearch() {
     const container = document.getElementById('home-publications');
     try {
-        const response = await fetch('data/research.json');
+        const response = await fetch('data/research.json', {cache: 'no-store'});
         if (!response.ok) throw new Error('Research data unavailable');
         const data = CVDateOrder.sortData(await response.json());
         const publications = Array.isArray(data.publications) ? data.publications : [];

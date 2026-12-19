@@ -8,7 +8,7 @@ if(form){
     let records=null, loading=null, busy=false;
     function loadRecords(){
         if(records)return Promise.resolve(records);
-        if(!loading)loading=fetch('data/search-index.json').then(r=>{if(!r.ok)throw new Error('index');return r.json();})
+        if(!loading)loading=fetch('data/search-index.json', {cache: 'no-store'}).then(r=>{if(!r.ok)throw new Error('index');return r.json();})
             .then(data=>{if(!Array.isArray(data.records))throw new Error('index');records=data.records;return records;})
             .finally(()=>{loading=null;});
         return loading;
